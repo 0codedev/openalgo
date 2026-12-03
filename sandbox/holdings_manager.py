@@ -224,13 +224,20 @@ class HoldingsManager:
                         )
 
                     else:
-                        # Reducing holding (SELL)
+                        # Reducing holding (SELL): compute exact T+1 BTST realized P&L before updating qty
+                        orig_holding_qty = max(0, int(holding.quantity or 0))
+                        settled_qty = min(abs(int(position.quantity)), orig_holding_qty)
+                        btst_realized_pnl = (
+                            Decimal(str(position.average_price or 0)) - Decimal(str(holding.average_price or 0))
+                        ) * settled_qty
                         holding.quantity += position.quantity
 
-                        # Credit sale proceeds to available balance
+                        # Credit sale proceeds to available balance + record all-time BTST realized P&L
                         sale_proceeds = abs(position.quantity) * position.average_price
                         fund_manager.stage_credit_sale_proceeds(
-                            sale_proceeds, f"T+1 settlement: {position.symbol} SELL from Holdings"
+                            sale_proceeds,
+                            f"T+1 settlement: {position.symbol} SELL from Holdings",
+                            realized_pnl=btst_realized_pnl,
                         )
                         logger.debug(
                             f"Reduced holding: {position.symbol}, Qty: {holding.quantity}, Sale proceeds: ₹{sale_proceeds}"

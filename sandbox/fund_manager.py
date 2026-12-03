@@ -727,13 +727,14 @@ class FundManager:
             logger.exception(f"Error transferring margin to holdings for user {self.user_id}: {e}")
             return False, f"Error transferring margin to holdings: {str(e)}"
 
-    def stage_credit_sale_proceeds(self, amount, description="", log=True):
+    def stage_credit_sale_proceeds(self, amount, description="", realized_pnl=0, log=True):
         """:meth:`credit_sale_proceeds` without the commit.
 
         Returns:
             ``(ok, message)``. Nothing is committed.
         """
         amount = Decimal(str(amount))
+        rpnl = Decimal(str(realized_pnl or 0))
 
         def compute(funds):
             # A negative credit debits available_balance with none of the
@@ -741,11 +742,16 @@ class FundManager:
             if amount <= 0:
                 return False, f"Credit amount must be positive, got {amount}", None
 
-            # Credit sale proceeds to available balance
+            new_realized = (funds["realized_pnl"] or Decimal("0.00")) + rpnl
+            # Credit sale proceeds to available balance and record T+1 BTST realized P&L stat
             return (
                 True,
-                f"Sale proceeds credited: ₹{amount}",
-                {"available_balance": funds["available_balance"] + amount},
+                f"Sale proceeds credited: ₹{amount} (BTST P&L: ₹{rpnl})",
+                {
+                    "available_balance": funds["available_balance"] + amount,
+                    "realized_pnl": new_realized,
+                    "total_pnl": new_realized + (funds["unrealized_pnl"] or Decimal("0.00")),
+                },
             )
 
         ok, message = self._apply(compute)
