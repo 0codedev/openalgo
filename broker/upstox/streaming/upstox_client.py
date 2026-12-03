@@ -239,13 +239,17 @@ class UpstoxWebSocketClient:
             if self._reconnect_attempts >= self._reconnect_config["max_attempts"]:
                 if self._authorize_refusals:
                     self._trigger_error(
-                        "Stopped retrying Upstox market data: Upstox still refuses the stored "
-                        "login. Log in to Upstox again and market data restarts."
+                        "Upstox WS authorize refused; entering 120s cooldown before retry."
                     )
                 else:
-                    self.logger.error("Max reconnect attempts reached")
-                    self._trigger_error("Max reconnect attempts reached")
-                break
+                    self.logger.warning("Upstox WS max attempts reached (REST bridge remains active); sleeping 120s before retry")
+                cooldown_slept = 0.0
+                while cooldown_slept < 120.0 and self.running:
+                    time.sleep(min(self.BACKOFF_SLICE, 120.0 - cooldown_slept))
+                    cooldown_slept += self.BACKOFF_SLICE
+                if not self.running:
+                    break
+                self._reconnect_attempts = 0
 
             # A socket that has NEVER completed a handshake is not a reconnect, it
             # is a connection that Upstox refused — most often an over-limit one

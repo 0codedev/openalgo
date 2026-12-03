@@ -162,7 +162,28 @@ export const ALERT_KINDS: readonly { value: AlertKind; label: string }[] = [
   { value: 'price', label: 'Price' },
   { value: 'indicator', label: 'Study plot' },
   { value: 'drawing', label: 'Drawing level' },
-  { value: 'barCondition', label: 'Candle condition' },
+  { value: 'barCondition', label: 'Candle & Structure pattern' },
+]
+
+export const CANDLE_AND_STRUCTURE_PATTERNS: readonly { value: string; label: string }[] = [
+  { value: 'bullishEngulfing', label: 'Bullish Engulfing' },
+  { value: 'bearishEngulfing', label: 'Bearish Engulfing' },
+  { value: 'hammer', label: 'Hammer / Pinbar (Bullish Reversal)' },
+  { value: 'shootingStar', label: 'Shooting Star / Pinbar (Bearish Reversal)' },
+  { value: 'morningStar', label: 'Morning Star (Capitulation Reversal)' },
+  { value: 'eveningStar', label: 'Evening Star (Distribution Reversal)' },
+  { value: 'marubozuBull', label: 'Bullish Marubozu Breakout' },
+  { value: 'marubozuBear', label: 'Bearish Marubozu Breakdown' },
+  { value: 'insideBarBreakout', label: 'Inside Bar Breakout' },
+  { value: 'smcBullishBOS', label: 'Smart Money: Bullish Break of Structure (BOS)' },
+  { value: 'smcBearishBOS', label: 'Smart Money: Bearish Break of Structure (BOS)' },
+  { value: 'smcBullishCHOCH', label: 'Smart Money: Bullish Change of Character (CHOCH)' },
+  { value: 'smcBearishCHOCH', label: 'Smart Money: Bearish Change of Character (CHOCH)' },
+  { value: 'smcOrderBlockTest', label: 'Smart Money: Order Block Retest / Demand Tap' },
+  { value: 'haSupertrendFlipBull', label: 'Heikin-Ashi SuperTrend: Bullish Flip' },
+  { value: 'haSupertrendFlipBear', label: 'Heikin-Ashi SuperTrend: Bearish Flip' },
+  { value: 'orbBreakoutBull', label: 'ORB Breakout High (09:15-10:00)' },
+  { value: 'orbBreakoutBear', label: 'ORB Breakdown Low (09:15-10:00)' },
 ]
 
 /** The studies on the chart, numbered the way the legend numbers them. */

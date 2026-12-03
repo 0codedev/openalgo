@@ -42,7 +42,7 @@ import threading
 
 # Thread-safe in-memory cache for live MTM quotes (3s TTL)
 _MTM_QUOTE_CACHE = {}
-_MTM_CACHE_TTL = 3.0
+_MTM_CACHE_TTL = 8.0
 _MTM_CACHE_LOCK = threading.Lock()
 
 
@@ -730,6 +730,9 @@ class PositionManager:
                 else:
                     pos_strategy = getattr(position, "strategy", "") or ""
 
+                entry_trades = []
+                exit_trades = []
+
                 if position.quantity != 0:
                     investment = abs(
                         Decimal(str(position.average_price))
@@ -754,6 +757,7 @@ class PositionManager:
 
                     pos_trades = trades_by_key.get((position.symbol, position.exchange, position.product), [])
                     entry_trades = [t for t in pos_trades if (t.action == "BUY" if position.quantity > 0 else t.action == "SELL")]
+                    exit_trades = [t for t in pos_trades if (t.action == "SELL" if position.quantity > 0 else t.action == "BUY")]
                     entry_types = [orders_by_id[t.orderid].price_type for t in entry_trades if t.orderid in orders_by_id and orders_by_id[t.orderid].price_type]
                     entry_order_type = entry_types[0] if entry_types else "MARKET"
                     exit_order_type = "-"
@@ -885,6 +889,66 @@ class PositionManager:
                     else:
                         order_type = entry_order_type
 
+                entry_time = None
+                entry_timestamp = None
+                exit_time = None
+                exit_timestamp = None
+                partial_exits = []
+                execution_points = []
+
+                def _extract_trade_ts(t_obj):
+                    raw_ts = getattr(t_obj, "trade_timestamp", None)
+                    if not raw_ts:
+                        return None, None
+                    try:
+                        from datetime import datetime
+                        import pytz
+                        ist = pytz.timezone("Asia/Kolkata")
+                        if isinstance(raw_ts, str):
+                            clean_ts = raw_ts.replace("T", " ").split(".")[0]
+                            dt = datetime.strptime(clean_ts, "%Y-%m-%d %H:%M:%S")
+                            dt_ist = ist.localize(dt) if dt.tzinfo is None else dt.astimezone(ist)
+                            return dt_ist.strftime("%H:%M:%S"), int(dt_ist.timestamp())
+                        elif hasattr(raw_ts, "strftime"):
+                            dt_ist = ist.localize(raw_ts) if raw_ts.tzinfo is None else raw_ts.astimezone(ist)
+                            return dt_ist.strftime("%H:%M:%S"), int(dt_ist.timestamp())
+                    except Exception:
+                        pass
+                    return str(raw_ts), None
+
+                if entry_trades:
+                    entry_time, entry_timestamp = _extract_trade_ts(entry_trades[0])
+                    for et in entry_trades:
+                        tm, ts_epoch = _extract_trade_ts(et)
+                        execution_points.append({
+                            "type": "ENTRY",
+                            "price": round(float(et.price), 2),
+                            "quantity": int(et.quantity),
+                            "time": tm,
+                            "timestamp": ts_epoch,
+                        })
+
+                if exit_trades:
+                    exit_time, exit_timestamp = _extract_trade_ts(exit_trades[-1])
+                    for xt in exit_trades:
+                        tm, ts_epoch = _extract_trade_ts(xt)
+                        execution_points.append({
+                            "type": "EXIT",
+                            "price": round(float(xt.price), 2),
+                            "quantity": int(xt.quantity),
+                            "time": tm,
+                            "timestamp": ts_epoch,
+                        })
+                    if len(exit_trades) > 1:
+                        for xt in exit_trades:
+                            tm, ts_epoch = _extract_trade_ts(xt)
+                            partial_exits.append({
+                                "price": round(float(xt.price), 2),
+                                "quantity": int(xt.quantity),
+                                "time": tm,
+                                "timestamp": ts_epoch,
+                            })
+
                 positions_list.append(
                     {
                         "symbol": position.symbol,
@@ -917,6 +981,12 @@ class PositionManager:
                         "order_type": order_type,
                         "entry_order_type": entry_order_type,
                         "exit_order_type": exit_order_type,
+                        "entry_time": entry_time,
+                        "entry_timestamp": entry_timestamp,
+                        "exit_time": exit_time,
+                        "exit_timestamp": exit_timestamp,
+                        "partial_exits": partial_exits if partial_exits else None,
+                        "execution_points": execution_points if execution_points else None,
                         "invested_value": round(float(abs(float(position.quantity)) * float(position.average_price) if position.quantity != 0 else (buy_val if buy_val > 0 else entry_price * closed_qty)), 2),
                         "gross_exit_value": round(float(0.0 if position.quantity != 0 else (sell_val if sell_val > 0 else exit_price * closed_qty)), 2),
                         "traded_value": round(float((buy_val + sell_val) if pos_trades else (abs(float(position.quantity)) * float(position.average_price) if position.quantity != 0 else (entry_price + exit_price) * closed_qty)), 2),
@@ -1257,6 +1327,41 @@ class PositionManager:
 
         if not missing_from_cache:
             return quote_cache
+
+        # Query WealthOS local analytics REST-bridge cache first (shared batch, avoids Upstox rate-limit)
+        still_missing = []
+        try:
+            import json as _json
+            import urllib.parse as _urlparse
+            import urllib.request as _urlreq
+            from database.token_db import get_token as _oa_get_token
+
+            req_map = {}
+            for sym, exch in missing_from_cache:
+                tkey = _oa_get_token(sym, exch) or f"{exch}:{sym}"
+                req_map.setdefault(tkey, []).append((sym, exch))
+
+            if req_map:
+                qs = _urlparse.quote(",".join(req_map.keys()))
+                url = f"http://127.0.0.1:8765/api/upstox/ltp-quotes?symbols={qs}&bridge=1"
+                with _urlreq.urlopen(url, timeout=1.5) as resp:
+                    payload = _json.loads(resp.read().decode("utf-8"))
+                if isinstance(payload, dict):
+                    with _MTM_CACHE_LOCK:
+                        for tkey, pairs in req_map.items():
+                            q = payload.get(tkey) or payload.get(tkey.replace("|", ":"))
+                            if isinstance(q, dict) and q.get("last_price"):
+                                qdata = {"ltp": float(q["last_price"]), "source": q.get("source", "wealthos_bridge")}
+                                for pair in pairs:
+                                    quote_cache[pair] = qdata
+                                    _MTM_QUOTE_CACHE[pair] = (now, qdata)
+        except Exception as bridge_err:
+            logger.debug(f"WealthOS bridge MTM lookup skipped: {bridge_err}")
+
+        still_missing = [item for item in missing_from_cache if item not in quote_cache]
+        if not still_missing:
+            return quote_cache
+        missing_from_cache = still_missing
 
         try:
             from database.auth_db import ApiKeys, decrypt_token

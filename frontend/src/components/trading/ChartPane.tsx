@@ -169,6 +169,7 @@ const PlaceOrderDialog = lazy(() =>
 const SymbolSearchDialog = lazy(() =>
   import('./SymbolSearchDialog').then((m) => ({ default: m.SymbolSearchDialog }))
 )
+import { LivePatternToastHUD } from './LivePatternToastHUD'
 
 function ledClass(state: string): string {
   if (state === 'live' || state === 'open')
@@ -1647,6 +1648,7 @@ export function ChartPane({
 
         {/* Nothing on this pane takes input until it has been built. */}
         {!ready && <div className="absolute inset-0" aria-hidden="true" />}
+        <LivePatternToastHUD symbol={sym?.symbol} timeframe={interval} />
         <ChartStateOverlay
           view={
             chartState ??

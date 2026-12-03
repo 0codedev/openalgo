@@ -49,6 +49,32 @@ def init_db():
     Base.metadata.create_all(bind=engine)
 
 
+
+def replace_symtoken_atomic(df):
+    """Atomically replace SymToken rows in a single transaction so readers never see an empty table."""
+    logger.info("Performing Atomic Symtoken Swap")
+    data_dict = df.to_dict(orient="records")
+    seen_tokens = set()
+    deduped_rows = []
+    for row in data_dict:
+        tok = row.get("token")
+        if tok not in seen_tokens:
+            seen_tokens.add(tok)
+            deduped_rows.append(row)
+
+    try:
+        SymToken.query.delete(synchronize_session=False)
+        if deduped_rows:
+            db_session.bulk_insert_mappings(SymToken, deduped_rows)
+        db_session.commit()
+        logger.info(
+            f"Atomic Symtoken swap completed successfully with {len(deduped_rows)} records."
+        )
+    except Exception as e:
+        logger.error(f"Error during atomic symtoken swap: {e}")
+        db_session.rollback()
+        raise
+
 def delete_symtoken_table():
     logger.info("Deleting Symtoken Table")
     SymToken.query.delete()
@@ -349,8 +375,7 @@ def master_contract_download():
 
         # token_df = token_df.drop_duplicates(subset='symbol', keep='first')
 
-        delete_symtoken_table()  # Consider the implications of this action
-        copy_from_dataframe(token_df)
+        replace_symtoken_atomic(token_df)
 
         return socketio.emit(
             "master_contract_download", {"status": "success", "message": "Successfully Downloaded"}

@@ -2,11 +2,15 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
   createChart,
   CandlestickSeries,
+  createSeriesMarkers,
   ColorType,
   CrosshairMode,
   LineStyle,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
+  type SeriesMarker,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import { scalpingApi } from '@/api/scalping'
@@ -19,14 +23,20 @@ import { cn } from '@/lib/utils'
 
 export interface PostTradeTrajectoryChartProps {
   position: Position
+  onCandlesLoaded?: (candles: Candle[]) => void
+  className?: string
 }
 
 export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> = ({
   position,
+  onCandlesLoaded,
+  className,
 }) => {
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
+  const priceLinesRef = useRef<any[]>([])
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,6 +65,7 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         applyCandlesToChart(cached)
         setCandleCount(cached.length)
         setLastUpdated('Cached')
+        onCandlesLoaded?.(cached)
         return
       }
     }
@@ -90,6 +101,7 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         setCandleCount(candles.length)
         const now = new Date()
         setLastUpdated(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+        onCandlesLoaded?.(candles)
       } else {
         setError('No 1m intraday candles available for this symbol')
       }
@@ -114,9 +126,16 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
 
     seriesRef.current.setData(formattedData)
 
-    // Clear old price lines if any and re-attach
+    // 1. Clear old price lines if any to prevent duplicate lines on refresh
+    priceLinesRef.current.forEach(pl => {
+      try {
+        seriesRef.current?.removePriceLine(pl)
+      } catch (_) {}
+    })
+    priceLinesRef.current = []
+
     if (entryPrice > 0) {
-      seriesRef.current.createPriceLine({
+      const pl = seriesRef.current.createPriceLine({
         price: entryPrice,
         color: '#10b981',
         lineWidth: 1,
@@ -124,10 +143,11 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         axisLabelVisible: true,
         title: 'ENTRY',
       })
+      priceLinesRef.current.push(pl)
     }
 
     if (exitPrice > 0) {
-      seriesRef.current.createPriceLine({
+      const pl = seriesRef.current.createPriceLine({
         price: exitPrice,
         color: '#ef4444',
         lineWidth: 1,
@@ -135,10 +155,11 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         axisLabelVisible: true,
         title: 'EXIT',
       })
+      priceLinesRef.current.push(pl)
     }
 
     if (ltp > 0 && Math.abs(ltp - exitPrice) >= 0.05) {
-      seriesRef.current.createPriceLine({
+      const pl = seriesRef.current.createPriceLine({
         price: ltp,
         color: '#38bdf8',
         lineWidth: 1,
@@ -146,11 +167,140 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         axisLabelVisible: true,
         title: 'LIVE LTP',
       })
+      priceLinesRef.current.push(pl)
+    }
+
+    // 2. Build Series Markers for Entry & Exit points with timestamps and arrows
+    // Robust multi-factor matcher:
+    // (a) Exact time of day (HH:MM:SS) against candle UTC wall-clock time
+    // (b) Offset-compensated Unix epoch matching (accounting for IST +19800s history shifting)
+    const getNearestCandleTime = (targetTs?: number | null, timeStr?: string | null): Time | null => {
+      if (!candles.length) return null
+
+      // Strategy 1: Wall-clock time string (e.g. "09:20:13", "10:24:59")
+      if (timeStr && timeStr.includes(':')) {
+        const parts = timeStr.trim().split(':').map(p => parseInt(p, 10))
+        if (!isNaN(parts[0]) && !isNaN(parts[1])) {
+          const targetSecondsInDay = parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0)
+          let nearest = candles[0].time
+          let minDiff = Infinity
+          for (let i = 0; i < candles.length; i++) {
+            const d = new Date(candles[i].time * 1000)
+            const candleSecsInDay = d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds()
+            const diff = Math.abs(candleSecsInDay - targetSecondsInDay)
+            if (diff < minDiff) {
+              minDiff = diff
+              nearest = candles[i].time
+            }
+          }
+          return nearest as UTCTimestamp
+        }
+      }
+
+      // Strategy 2: Unix timestamp with +19800s IST offset compensation if targetTs is UTC epoch
+      if (targetTs) {
+        const offsetCompensatedTs = (candles.length > 0 && targetTs < candles[0].time - 7200)
+          ? targetTs + 19800
+          : targetTs
+
+        let nearest = candles[0].time
+        let minDiff = Math.abs(candles[0].time - offsetCompensatedTs)
+        for (let i = 1; i < candles.length; i++) {
+          const diff = Math.abs(candles[i].time - offsetCompensatedTs)
+          if (diff < minDiff) {
+            minDiff = diff
+            nearest = candles[i].time
+          }
+        }
+        return nearest as UTCTimestamp
+      }
+
+      return null
+    }
+
+    const markers: SeriesMarker<Time>[] = []
+
+    if (position.execution_points && position.execution_points.length > 0) {
+      // Detailed executions from trade ledger
+      position.execution_points.forEach(ep => {
+        const markerTime = getNearestCandleTime(ep.timestamp, ep.time)
+        if (markerTime) {
+          const isEntry = ep.type === 'ENTRY'
+          markers.push({
+            time: markerTime,
+            position: isEntry ? 'belowBar' : 'aboveBar',
+            color: isEntry ? '#10b981' : '#ef4444',
+            shape: isEntry ? 'arrowUp' : 'arrowDown',
+            text: `${isEntry ? 'BUY' : 'EXIT'} ₹${ep.price.toFixed(2)}${ep.time ? ` (${ep.time})` : ''}`,
+            size: 1.5,
+          })
+        }
+      })
+    } else {
+      // Fallback: standard entry / exit timestamp bindings
+      if (entryPrice > 0) {
+        const entryTs = getNearestCandleTime(position.entry_timestamp, position.entry_time) || (candles.length > 0 ? (candles[0].time as UTCTimestamp) : null)
+        if (entryTs) {
+          markers.push({
+            time: entryTs,
+            position: 'belowBar',
+            color: '#10b981',
+            shape: 'arrowUp',
+            text: `BUY ₹${entryPrice.toFixed(2)}${position.entry_time ? ` (${position.entry_time})` : ''}`,
+            size: 1.5,
+          })
+        }
+      }
+
+      if (position.partial_exits && position.partial_exits.length > 1) {
+        // Multi-leg partial exits
+        position.partial_exits.forEach((pe, idx) => {
+          const exitTs = getNearestCandleTime(pe.timestamp || position.exit_timestamp, pe.time || position.exit_time)
+          if (exitTs) {
+            markers.push({
+              time: exitTs,
+              position: 'aboveBar',
+              color: '#ef4444',
+              shape: 'arrowDown',
+              text: `EXIT L${idx + 1} ₹${pe.price.toFixed(2)}${pe.time ? ` (${pe.time})` : ''}`,
+              size: 1.5,
+            })
+          }
+        })
+      } else if (exitPrice > 0) {
+        const exitTs = getNearestCandleTime(position.exit_timestamp, position.exit_time)
+        if (exitTs) {
+          markers.push({
+            time: exitTs,
+            position: 'aboveBar',
+            color: '#ef4444',
+            shape: 'arrowDown',
+            text: `EXIT ₹${exitPrice.toFixed(2)}${position.exit_time ? ` (${position.exit_time})` : ''}`,
+            size: 1.5,
+          })
+        }
+      }
+    }
+
+    // Markers MUST be sorted strictly ascending by time for lightweight-charts
+    markers.sort((a, b) => Number(a.time) - Number(b.time))
+
+    // Set or update markers via plugin API
+    if (markers.length > 0) {
+      if (!markersPluginRef.current) {
+        markersPluginRef.current = createSeriesMarkers(seriesRef.current, markers)
+      } else {
+        markersPluginRef.current.setMarkers(markers)
+      }
+    } else if (markersPluginRef.current) {
+      markersPluginRef.current.setMarkers([])
     }
 
     if (chartRef.current) {
       chartRef.current.timeScale().fitContent()
     }
+
+    onCandlesLoaded?.(candles)
   }
 
   // Initialize Lightweight-Charts canvas instance
@@ -158,9 +308,10 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
     if (!chartContainerRef.current) return
 
     const container = chartContainerRef.current
+    const initialHeight = 420
     const chart = createChart(container, {
       width: container.clientWidth || 600,
-      height: 300,
+      height: initialHeight,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
         textColor: '#94a3b8',
@@ -199,8 +350,10 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
     seriesRef.current = series
 
     const handleResize = () => {
-      if (container && chart) {
-        chart.applyOptions({ width: container.clientWidth })
+      if (container && chart && container.clientWidth > 0) {
+        chart.applyOptions({
+          width: container.clientWidth,
+        })
       }
     }
     const resizeObserver = new ResizeObserver(handleResize)
@@ -214,11 +367,13 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
       chart.remove()
       chartRef.current = null
       seriesRef.current = null
+      markersPluginRef.current = null
+      priceLinesRef.current = []
     }
   }, [fetchAndRenderCandles])
 
   return (
-    <div className="p-3.5 rounded-lg bg-content/30 border border-border/70 flex flex-col justify-between hover:border-border transition-all">
+    <div className={cn('p-3.5 rounded-lg bg-content/30 border border-border/70 flex flex-col justify-between hover:border-border transition-all h-full', className)}>
       {/* Chart Top Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-border/40">
         <div className="flex items-center gap-2">
@@ -278,7 +433,7 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
       </div>
 
       {/* Chart Canvas Area */}
-      <div className="relative w-full h-[300px]">
+      <div className="relative w-full h-[420px] overflow-hidden">
         {loading && (
           <div className="absolute inset-0 bg-background/50 backdrop-blur-[1px] flex items-center justify-center z-10 rounded">
             <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
@@ -311,11 +466,17 @@ export const PostTradeTrajectoryChart: React.FC<PostTradeTrajectoryChartProps> =
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1">
             <span className="w-2 h-0.5 bg-emerald-500 rounded-full inline-block" />
-            <span>Entry: ₹{entryPrice.toFixed(2)}</span>
+            <span>
+              Entry: ₹{entryPrice.toFixed(2)}
+              {position.entry_time && <span className="text-emerald-400 font-mono ml-1">({position.entry_time})</span>}
+            </span>
           </div>
           <div className="flex items-center gap-1">
             <span className="w-2 h-0.5 bg-rose-500 rounded-full inline-block" />
-            <span>Exit: ₹{exitPrice.toFixed(2)}</span>
+            <span>
+              Exit: {exitPrice > 0 ? `₹${exitPrice.toFixed(2)}` : '-'}
+              {position.exit_time && <span className="text-rose-400 font-mono ml-1">({position.exit_time})</span>}
+            </span>
           </div>
           {ltp > 0 && (
             <div className="flex items-center gap-1">

@@ -134,6 +134,7 @@ export class MarketDataManager {
   // REST API fallback properties
   private fallbackMode: boolean = false
   private fallbackPollingInterval: ReturnType<typeof setInterval> | null = null
+  private fallbackRecoveryInterval: ReturnType<typeof setInterval> | null = null
   private fallbackPollingRate: number = 5000 // Poll every 5 seconds in fallback mode
   private apiKey: string | null = null
   private consecutiveFailures: number = 0
@@ -761,6 +762,22 @@ export class MarketDataManager {
     this.fallbackPollingInterval = setInterval(() => {
       this.fetchMarketDataViaRest()
     }, this.fallbackPollingRate)
+
+    // Periodically attempt to restore WebSocket connection without requiring page reload
+    if (!this.fallbackRecoveryInterval) {
+      this.fallbackRecoveryInterval = setInterval(() => {
+        if (
+          this.fallbackMode &&
+          !this.userDisconnected &&
+          this.subscriptions.size > 0 &&
+          this.connectionState !== 'connected' &&
+          this.connectionState !== 'connecting'
+        ) {
+          this.reconnectAttempts = 0
+          this.connect().catch(() => {})
+        }
+      }, 20000)
+    }
   }
 
   /**
@@ -770,6 +787,10 @@ export class MarketDataManager {
     if (this.fallbackPollingInterval) {
       clearInterval(this.fallbackPollingInterval)
       this.fallbackPollingInterval = null
+    }
+    if (this.fallbackRecoveryInterval) {
+      clearInterval(this.fallbackRecoveryInterval)
+      this.fallbackRecoveryInterval = null
     }
   }
 

@@ -35,6 +35,23 @@ export interface Position {
   order_type?: string
   entry_order_type?: string
   exit_order_type?: string
+  entry_time?: string
+  entry_timestamp?: number
+  exit_time?: string
+  exit_timestamp?: number
+  partial_exits?: Array<{
+    price: number
+    quantity: number
+    time: string
+    timestamp?: number
+  }>
+  execution_points?: Array<{
+    type: 'ENTRY' | 'EXIT'
+    price: number
+    quantity: number
+    time: string
+    timestamp?: number
+  }>
   invested_value?: number
   gross_exit_value?: number
   traded_value?: number

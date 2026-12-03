@@ -162,6 +162,7 @@ class WebSocketProxy:
             # proxy runs in its own process, so utils/health_monitor.py cannot
             # read the in-process pools; it falls back to this file (#1301).
             stats_task = aio.create_task(self._stats_file_writer())
+            bridge_task = aio.create_task(self._rest_quote_bridge_loop())
 
             # Handle graceful shutdown
             # Windows doesn't support add_signal_handler, so we'll use a simpler approach
@@ -229,6 +230,12 @@ class WebSocketProxy:
                 stats_task.cancel()
                 try:
                     await stats_task
+                except aio.CancelledError:
+                    pass
+
+                bridge_task.cancel()
+                try:
+                    await bridge_task
                 except aio.CancelledError:
                     pass
 
@@ -1949,6 +1956,121 @@ class WebSocketProxy:
 
         except Exception as e:
             logger.exception(f"Error clearing auth cache for user {user_id}: {e}")
+
+    async def _rest_quote_bridge_loop(self):
+        """
+        WealthOS REST-bridge safety net for active OpenAlgo WebSocket subscriptions.
+        Fires only for symbols whose upstream WS feed has been silent > 4s, reading
+        WealthOS's single shared analytics_token cache (http://127.0.0.1:8765) so
+        Positions UI & subscribers stream reliably without tripping Upstox rate limits.
+        """
+        import json as _json
+        import urllib.parse as _urlparse
+        import urllib.request as _urlreq
+
+        logger.info("[WS Bridge] Started WealthOS analytics REST-to-WS safety bridge")
+        while self.running:
+            try:
+                await aio.sleep(2.5)
+                if not self.running or not self.subscription_index:
+                    continue
+
+                now = time.time()
+                # Gather unique stale (symbol, exchange) entries with active clients
+                stale_pairs = {}
+                for (symbol, exchange, m), owners in list(self.subscription_index.items()):
+                    if not owners:
+                        continue
+                    last_ts = self.last_message_time.get((symbol, exchange, m), 0.0)
+                    if (now - last_ts) >= 4.0:
+                        bucket = stale_pairs.setdefault((symbol, exchange), set())
+                        bucket.update(owners)
+
+                if not stale_pairs:
+                    continue
+
+                from database.token_db import get_token as _oa_get_token
+
+                token_to_pairs = {}
+                for sym, exch in stale_pairs.keys():
+                    tkey = _oa_get_token(sym, exch) or f"{exch}:{sym}"
+                    token_to_pairs.setdefault(tkey, []).append((sym, exch))
+
+                if not token_to_pairs:
+                    continue
+
+                def _fetch():
+                    qs = _urlparse.quote(",".join(token_to_pairs.keys()))
+                    url = f"http://127.0.0.1:8765/api/upstox/ltp-quotes?symbols={qs}&bridge=1"
+                    with _urlreq.urlopen(url, timeout=2.0) as resp:
+                        return _json.loads(resp.read().decode("utf-8"))
+
+                payload = await aio.to_thread(_fetch)
+                if not isinstance(payload, dict):
+                    continue
+
+                ts_ms = int(now * 1000)
+                market_data_service = None
+                try:
+                    market_data_service = get_market_data_service()
+                except Exception:
+                    pass
+
+                send_tasks = []
+                for tkey, pairs in token_to_pairs.items():
+                    q = payload.get(tkey) or payload.get(tkey.replace("|", ":"))
+                    if not isinstance(q, dict) or not q.get("last_price"):
+                        continue
+                    ltp_val = float(q["last_price"])
+                    mdata = {"ltp": ltp_val, "timestamp": ts_ms}
+                    if q.get("close") is not None:
+                        try:
+                            mdata["close"] = float(q["close"])
+                        except Exception:
+                            pass
+
+                    for sym, exch in pairs:
+                        if market_data_service is not None:
+                            try:
+                                market_data_service.process_market_data(
+                                    {"symbol": sym, "exchange": exch, "mode": 1, "data": mdata}
+                                )
+                            except Exception:
+                                pass
+
+                        # Collect client_ids -> highest subscribed mode
+                        client_modes = {}
+                        for m in (1, 2, 3):
+                            self.last_message_time[(sym, exch, m)] = now
+                            for cid in self.subscription_index.get((sym, exch, m), set()):
+                                client_modes[cid] = m
+
+                        for cid, c_mode in client_modes.items():
+                            if cid not in self.clients:
+                                continue
+                            uid = self.user_mapping.get(cid)
+                            if not uid:
+                                continue
+                            self.last_tick_time[uid] = now
+                            cbroker = self.user_broker_mapping.get(uid) or "upstox"
+                            msg = {
+                                "type": "market_data",
+                                "symbol": sym,
+                                "exchange": exch,
+                                "mode": c_mode,
+                                "broker": cbroker,
+                                "data": mdata,
+                            }
+                            send_tasks.append(self.send_message(cid, msg))
+
+                if send_tasks:
+                    await aio.gather(*send_tasks, return_exceptions=True)
+                    self._messages_processed += len(send_tasks)
+
+            except aio.CancelledError:
+                break
+            except Exception as err:
+                logger.debug(f"[WS Bridge] Bridge loop notice: {err}")
 
     async def zmq_listener(self):
         """

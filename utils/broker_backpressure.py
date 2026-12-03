@@ -133,18 +133,11 @@ def _check_kind(kind: str) -> str:
 
 
 def max_queue_wait(kind: str = "data") -> float | None:
-    """Return the longest wait allowed for ``kind``, or None for no limit.
-
-    Args:
-        kind: ``"data"`` or ``"order"``.
-
-    Returns:
-        The ceiling in seconds under the gthread worker; None (wait as long as
-        it takes, as before) under eventlet and the development server.
+    """Return the longest wait allowed for ``kind``.
+    Always returns a bounded ceiling (10.0s) so requests never hang request
+    worker threads in unbounded sleeps, avoiding Cloudflare 524 timeouts.
     """
     _check_kind(kind)
-    if not runtime.gthread_active():
-        return None
     return _CEILINGS[kind]
 
 

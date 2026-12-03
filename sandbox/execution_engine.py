@@ -301,11 +301,37 @@ class ExecutionEngine:
         Fetch quotes for multiple symbols in a single API call using multiquotes.
         Returns dict mapping (symbol, exchange) to quote data.
         Returns empty dict if multiquotes fails completely.
+        Uses in-memory cache (3s TTL) and non-blocking fallback to avoid freezing threads.
         """
         quote_cache = {}
 
         if not symbols_list:
             return quote_cache
+
+        try:
+            from sandbox.position_manager import (
+                _MTM_CACHE_LOCK,
+                _MTM_CACHE_TTL,
+                _MTM_QUOTE_CACHE,
+            )
+
+            now = time.time()
+            missing_from_cache = []
+            with _MTM_CACHE_LOCK:
+                for item in symbols_list:
+                    if item in _MTM_QUOTE_CACHE:
+                        ts, qdata = _MTM_QUOTE_CACHE[item]
+                        if now - ts < _MTM_CACHE_TTL:
+                            quote_cache[item] = qdata
+                        else:
+                            missing_from_cache.append(item)
+                    else:
+                        missing_from_cache.append(item)
+
+            if not missing_from_cache:
+                return quote_cache
+        except Exception:
+            missing_from_cache = symbols_list
 
         try:
             # Get any user's API key for fetching quotes
@@ -322,7 +348,7 @@ class ExecutionEngine:
 
             # Prepare symbols list for multiquotes API
             symbols_payload = [
-                {"symbol": symbol, "exchange": exchange} for symbol, exchange in symbols_list
+                {"symbol": symbol, "exchange": exchange} for symbol, exchange in missing_from_cache
             ]
 
             # Use multiquotes service
@@ -334,21 +360,33 @@ class ExecutionEngine:
                 results = response["results"]
                 successful_count = 0
 
-                for result in results:
-                    symbol = result.get("symbol")
-                    exchange = result.get("exchange")
+                try:
+                    from sandbox.position_manager import _MTM_CACHE_LOCK, _MTM_QUOTE_CACHE
+                    now = time.time()
+                    with _MTM_CACHE_LOCK:
+                        for result in results:
+                            symbol = result.get("symbol")
+                            exchange = result.get("exchange")
 
-                    # Check if this result has data or error
-                    if "data" in result and result["data"]:
-                        quote_data = result["data"]
-                        quote_cache[(symbol, exchange)] = quote_data
-                        logger.debug(f"Multiquotes: {symbol} LTP={quote_data.get('ltp', 0)}")
-                        successful_count += 1
-                    elif "error" in result:
-                        logger.debug(f"Multiquotes error for {symbol}: {result['error']}")
+                            # Check if this result has data or error
+                            if "data" in result and result["data"]:
+                                quote_data = result["data"]
+                                quote_cache[(symbol, exchange)] = quote_data
+                                _MTM_QUOTE_CACHE[(symbol, exchange)] = (now, quote_data)
+                                logger.debug(f"Multiquotes: {symbol} LTP={quote_data.get('ltp', 0)}")
+                                successful_count += 1
+                            elif "error" in result:
+                                logger.debug(f"Multiquotes error for {symbol}: {result['error']}")
+                except Exception:
+                    for result in results:
+                        symbol = result.get("symbol")
+                        exchange = result.get("exchange")
+                        if "data" in result and result["data"]:
+                            quote_cache[(symbol, exchange)] = result["data"]
+                            successful_count += 1
 
                 logger.info(
-                    f"Multiquotes fetched {successful_count}/{len(symbols_list)} symbols successfully"
+                    f"Multiquotes fetched {successful_count}/{len(missing_from_cache)} symbols successfully"
                 )
             else:
                 logger.debug(f"Multiquotes failed: {response.get('message', 'Unknown error')}")
@@ -680,6 +718,46 @@ class ExecutionEngine:
                     "elsewhere); not filling it again"
                 )
                 return
+
+            # Phase 50 Close-Only Transport Guard: exiting tags (EXIT_/SL_/TGT_/T1_/T2_/MS_SCALE_/UI Exit)
+            # must NEVER flip a flat or partial position into an unintended naked short.
+            _strat = str(getattr(order, "strategy", "") or "")
+            _is_close_tag = _strat.startswith(("EXIT_", "SL_", "TGT_", "T1_", "T2_", "MS_SCALE_", "UI Exit"))
+            if _is_close_tag:
+                _cur_pos = SandboxPositions.query.filter_by(
+                    user_id=order.user_id,
+                    symbol=order.symbol,
+                    exchange=order.exchange,
+                    product=order.product,
+                ).first()
+                _cur_qty = int(_cur_pos.quantity) if _cur_pos else 0
+                if (
+                    _cur_pos is None
+                    or _cur_qty == 0
+                    or (_cur_qty > 0 and order.action == "BUY")
+                    or (_cur_qty < 0 and order.action == "SELL")
+                ):
+                    db_session.rollback()
+                    _rej_reason = f"CLOSE_ONLY_GUARD: {_strat} aborted (position qty={_cur_qty})"
+                    rejected = db_session.execute(
+                        update(SandboxOrders)
+                        .where(SandboxOrders.id == order.id)
+                        .values(
+                            order_status="rejected",
+                            rejection_reason=_rej_reason,
+                            update_timestamp=datetime.now(pytz.timezone("Asia/Kolkata")),
+                        ),
+                        execution_options={"synchronize_session": False},
+                    )
+                    db_session.commit()
+                    logger.warning(f"🛡️ [{_rej_reason}] {order.symbol} {order.action} {order.quantity}")
+                    self._publish_order_update_event(order, order_status="rejected", rejection_reason=_rej_reason)
+                    return
+                if abs(order.quantity) > abs(_cur_qty):
+                    logger.warning(f"🛡️ [CLOSE_ONLY_CLAMP] Clamping {_strat} {order.symbol} {order.action} qty {order.quantity} -> {abs(_cur_qty)}")
+                    order.quantity = abs(_cur_qty)
+                    order.filled_quantity = abs(_cur_qty)
+                    db_session.commit()
 
             # The claim holds the write lock, so this is the row as it will be
             # committed. A modify that landed after the fill was decided would

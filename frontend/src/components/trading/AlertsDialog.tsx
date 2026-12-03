@@ -46,6 +46,7 @@ import { askToNotify } from '@/lib/trading/alertNotify'
 import {
   ALERT_CONDITIONS,
   ALERT_KINDS,
+  CANDLE_AND_STRUCTURE_PATTERNS,
   type AlertConditionId,
   type AlertDraft,
   type AlertKind,
@@ -306,12 +307,22 @@ export function AlertsDialog({ handle, onClose }: Props) {
                   />
                 </>
               )}
-              <Choice
-                label="Condition"
-                value={draft.condition}
-                options={ALERT_CONDITIONS}
-                onChange={(condition) => patch({ condition: condition as AlertConditionId })}
-              />
+              {draft.kind === 'barCondition' && (
+                <Choice
+                  label="Pattern / Event"
+                  value={draft.barConditionId}
+                  options={CANDLE_AND_STRUCTURE_PATTERNS}
+                  onChange={(barConditionId) => patch({ barConditionId })}
+                />
+              )}
+              {draft.kind !== 'barCondition' && (
+                <Choice
+                  label="Condition"
+                  value={draft.condition}
+                  options={ALERT_CONDITIONS}
+                  onChange={(condition) => patch({ condition: condition as AlertConditionId })}
+                />
+              )}
               {needsThreshold(draft.kind) && (
                 <div
                   className={cn('grid gap-2', isRangeCondition(draft.condition) && 'grid-cols-2')}

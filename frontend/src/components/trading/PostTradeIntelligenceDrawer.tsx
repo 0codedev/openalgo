@@ -1,9 +1,13 @@
-import React from 'react'
+import React, { useState, useRef } from 'react'
 import type { Position } from '@/types/trading'
+import type { Candle } from '@/lib/candleCache'
 import { StrategyBadge } from './StrategyBadge'
 import { PostTradeTrajectoryChart } from './PostTradeTrajectoryChart'
-import { TrendingUp, CheckCircle2, Wallet, ShieldCheck } from 'lucide-react'
+import { PostTradeExcursionCard } from './PostTradeExcursionCard'
+import { CheckCircle2, Wallet, ShieldCheck, Download, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import html2canvas from 'html2canvas-pro'
 
 export interface PostTradeIntelligenceDrawerProps {
   position: Position
@@ -12,16 +16,16 @@ export interface PostTradeIntelligenceDrawerProps {
 export const PostTradeIntelligenceDrawer: React.FC<PostTradeIntelligenceDrawerProps> = ({
   position,
 }) => {
+  const [candles, setCandles] = useState<Candle[]>([])
+  const [isCapturing, setIsCapturing] = useState(false)
+  const deckRef = useRef<HTMLDivElement>(null)
+
   const isWinner = (position.pnl || 0) >= 0
-  const leftOnTable = position.left_on_table || 0
-  const isLeftOnTable = leftOnTable > 0
-  const isCapitalPreserved = leftOnTable < 0
   const entryPrice = position.entry_price || position.average_price || 0
   const exitPrice = position.exit_price || 0
   const ltp = position.ltp || exitPrice
   const closedQty = position.closed_qty || Math.abs(position.quantity) || 0
   const realizedReturnPct = position.realized_pnl_percent || 0
-  const counterfactualPnl = position.counterfactual_pnl || 0
 
   // Capital Deployed & Turnover math
   const investedCapital = closedQty * entryPrice
@@ -39,8 +43,78 @@ export const PostTradeIntelligenceDrawer: React.FC<PostTradeIntelligenceDrawerPr
     return `${val < 0 ? '-' : ''}₹${formatted}`
   }
 
+  // 1-Click High-DPI Autopsy Deck Screenshot Downloader
+  const handleDownloadAutopsy = async (format: 'webp' | 'png' = 'webp') => {
+    if (!deckRef.current || isCapturing) return
+    setIsCapturing(true)
+    try {
+      const targetEl = deckRef.current
+      const canvas = await html2canvas(targetEl, {
+        backgroundColor: '#0d0e14',
+        scale: 2.0, // Ultra-HD 2x Retina sampling
+        logging: false,
+        useCORS: true,
+      })
+      const todayStr = new Date().toISOString().slice(0, 10)
+      const cleanSym = (position.symbol || 'trade').replace(/[^a-zA-Z0-9_-]/g, '_')
+      const fileName = `${todayStr}_${cleanSym}_autopsy.${format}`
+
+      const link = document.createElement('a')
+      link.download = fileName
+      link.href = canvas.toDataURL(format === 'webp' ? 'image/webp' : 'image/png', 0.92)
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } catch (err) {
+      console.error('[Autopsy] Failed to capture deck:', err)
+    } finally {
+      setIsCapturing(false)
+    }
+  }
+
   return (
     <div className="p-4 rounded-xl bg-card border border-border/80 shadow-md transition-all space-y-4">
+      {/* Top Header & Download Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/50">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+            Trade Autopsy &amp; Excursion Forensics
+          </span>
+          <span className="text-[10px] font-mono text-muted-foreground/70">
+            [{position.exchange}:{position.symbol}]
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isCapturing}
+            onClick={() => handleDownloadAutopsy('webp')}
+            className="h-7 px-2.5 text-xs font-sans text-muted-foreground hover:text-foreground border-border/70 bg-muted/20 hover:bg-muted/40 transition-all active:scale-95"
+            title="Download high-resolution trade autopsy chart as WebP"
+          >
+            {isCapturing ? (
+              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-indigo-400" />
+            ) : (
+              <Download className="w-3.5 h-3.5 mr-1.5 text-indigo-400" />
+            )}
+            <span>Download Autopsy (WebP)</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isCapturing}
+            onClick={() => handleDownloadAutopsy('png')}
+            className="h-7 px-2 text-xs font-mono text-muted-foreground hover:text-foreground"
+            title="Download lossless PNG"
+          >
+            PNG
+          </Button>
+        </div>
+      </div>
       {/* Top 3 Metric Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         
@@ -85,14 +159,45 @@ export const PostTradeIntelligenceDrawer: React.FC<PostTradeIntelligenceDrawerPr
             </div>
 
             <div className="mt-3 pt-3 border-t border-border/70 space-y-2 text-xs font-mono">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Avg Entry Price</span>
-                <span className="font-semibold text-foreground">₹{entryPrice.toFixed(2)}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Avg Entry Price / Time</span>
+                <span className="font-semibold text-foreground">
+                  ₹{entryPrice.toFixed(2)}
+                  {position.entry_time && (
+                    <span className="text-muted-foreground/80 font-normal"> / <span className="text-emerald-400 font-mono">{position.entry_time}</span></span>
+                  )}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Avg Exit Price</span>
-                <span className="font-semibold text-foreground">₹{exitPrice.toFixed(2)}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Avg Exit Price / Time</span>
+                <span className="font-semibold text-foreground">
+                  {exitPrice > 0 ? `₹${exitPrice.toFixed(2)}` : '-'}
+                  {position.exit_time && (
+                    <span className="text-muted-foreground/80 font-normal"> / <span className="text-rose-400 font-mono">{position.exit_time}</span></span>
+                  )}
+                </span>
               </div>
+
+              {/* Partial Exits Breakdown if multi-leg exits occurred */}
+              {position.partial_exits && position.partial_exits.length > 1 && (
+                <div className="pt-1.5 pb-1.5 px-2.5 rounded bg-muted/30 border border-border/50 space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/70 flex items-center justify-between">
+                    <span>Partial Exits</span>
+                    <span>{position.partial_exits.length} Fills</span>
+                  </div>
+                  {position.partial_exits.map((pe, idx) => (
+                    <div key={idx} className="flex justify-between items-center text-[11px]">
+                      <span className="text-muted-foreground">
+                        Leg {idx + 1} ({pe.quantity} Qty)
+                      </span>
+                      <span className="text-foreground">
+                        ₹{pe.price.toFixed(2)} <span className="text-muted-foreground/60">/</span> <span className="text-rose-400">{pe.time}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Closed Session Qty</span>
                 <span className="font-bold text-foreground">{closedQty}</span>
@@ -162,110 +267,8 @@ export const PostTradeIntelligenceDrawer: React.FC<PostTradeIntelligenceDrawerPr
           </div>
         </div>
 
-        {/* CARD 3: Counterfactual Benchmarking */}
+        {/* CARD 3: Execution Discipline & Post-Trade Lifecycle Audit */}
         <div className="p-4 rounded-lg bg-content/40 border border-border/60 flex flex-col justify-between hover:border-border transition-colors">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Counterfactual MTM
-              </span>
-              <span
-                className={cn(
-                  'px-2 py-0.5 rounded text-xs font-mono font-bold border',
-                  isLeftOnTable
-                    ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-                    : isCapitalPreserved
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : 'bg-muted text-muted-foreground border-border'
-                )}
-              >
-                {isLeftOnTable
-                  ? 'LEFTOVER RUN'
-                  : isCapitalPreserved
-                    ? 'CAPITAL PRESERVED'
-                    : 'PEAK LOCKED'}
-              </span>
-            </div>
-
-            <div className="mt-1">
-              <div
-                className={cn(
-                  'text-xl font-bold font-mono tracking-tight',
-                  isLeftOnTable
-                    ? 'text-amber-400'
-                    : isCapitalPreserved
-                      ? 'text-emerald-400'
-                      : 'text-muted-foreground'
-                )}
-              >
-                {isLeftOnTable || isCapitalPreserved ? '+' : ''}
-                {formatInr(Math.abs(leftOnTable))}
-              </div>
-              <div className="text-xs font-medium text-muted-foreground mt-0.5">
-                {isLeftOnTable
-                  ? 'Uncaptured Post-Exit Gain'
-                  : isCapitalPreserved
-                    ? 'Loss Avoided via Disciplined Exit'
-                    : 'Price Stable Near Exit'}
-              </div>
-            </div>
-
-            <div className="mt-3 pt-3 border-t border-border/70 space-y-2 text-xs font-mono">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Exit vs Live LTP</span>
-                <span className="font-semibold text-foreground">
-                  ₹{exitPrice.toFixed(2)} → ₹{ltp.toFixed(2)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Price Drift / Share</span>
-                <span
-                  className={cn(
-                    'font-bold',
-                    isLeftOnTable ? 'text-amber-400' : 'text-emerald-400'
-                  )}
-                >
-                  {ltp >= exitPrice ? '+' : ''}₹{(ltp - exitPrice).toFixed(2)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">P&L If Still Held</span>
-                <span
-                  className={cn(
-                    'font-bold',
-                    counterfactualPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  )}
-                >
-                  {counterfactualPnl >= 0 ? '+' : ''}
-                  {formatInr(counterfactualPnl)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Execution Verdict</span>
-                <span className="font-semibold text-foreground font-sans text-right truncate max-w-[150px]">
-                  {isWinner ? 'Profit Objective Locked' : 'Capital Preserved on Cut'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 pt-2 text-xs text-muted-foreground flex items-center gap-1.5 font-sans border-t border-border/30">
-            <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Real-time benchmark tracking</span>
-          </div>
-        </div>
-
-      </div>
-
-      {/* 2-Column Trajectory Chart + 3rd Column Discipline Slot (Matching Top 3 Columns) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-        {/* Left 2 Columns: Intraday Trajectory Chart */}
-        <div className="md:col-span-2">
-          <PostTradeTrajectoryChart position={position} />
-        </div>
-
-        {/* Right 3rd Column: Execution Discipline & Post-Trade Lifecycle Audit */}
-        <div className="md:col-span-1 p-4 rounded-lg bg-content/40 border border-border/60 flex flex-col justify-between hover:border-border transition-colors">
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -322,10 +325,29 @@ export const PostTradeIntelligenceDrawer: React.FC<PostTradeIntelligenceDrawerPr
             </div>
           </div>
 
-          <div className="mt-4 pt-3 text-xs text-muted-foreground flex items-center gap-1.5 font-sans border-t border-border/30">
+          <div className="mt-3 pt-2 text-xs text-muted-foreground flex items-center gap-1.5 font-sans border-t border-border/30">
             <ShieldCheck className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
             <span>Autonomous Risk &amp; Ledger Compliance</span>
           </div>
+        </div>
+
+      </div>
+
+      {/* 2-Column Trajectory Chart + 1-Column Intraday MTM & Excursion Tracker */}
+      <div
+        ref={deckRef}
+        id="autopsy-dual-deck"
+        data-symbol={position.symbol}
+        className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch rounded-lg p-1 bg-background/40"
+      >
+        {/* Left 2 Columns: Intraday Trajectory Chart */}
+        <div className="md:col-span-2 flex flex-col">
+          <PostTradeTrajectoryChart position={position} onCandlesLoaded={setCandles} className="h-full" />
+        </div>
+
+        {/* Right 3rd Column: Counterfactual MTM & Excursions Tracker */}
+        <div className="md:col-span-1 flex flex-col">
+          <PostTradeExcursionCard position={position} candles={candles} />
         </div>
       </div>
     </div>
