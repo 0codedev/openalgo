@@ -512,6 +512,20 @@ CHARGE_COLUMNS_BY_TABLE = {
 }
 
 
+def _column_names(conn, table: str) -> set[str]:
+    """The table's column names, or an empty set when it does not exist.
+
+    Read through SQLAlchemy's inspector, because SANDBOX_DATABASE_URL may name
+    PostgreSQL, which has no PRAGMA.
+    """
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    if not inspector.has_table(table):
+        return set()
+    return {column["name"] for column in inspector.get_columns(table)}
+
+
 def _migrate_add_charge_columns():
     """Add the charge columns to databases created without them.
 
@@ -525,7 +539,7 @@ def _migrate_add_charge_columns():
         with engine.connect() as conn:
             added = []
             for table, columns in CHARGE_COLUMNS_BY_TABLE.items():
-                existing = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))}
+                existing = _column_names(conn, table)
                 if not existing:
                     continue
                 for column in columns:
@@ -548,7 +562,7 @@ def _migrate_add_order_gtt_leg_id():
 
     try:
         with engine.connect() as conn:
-            existing = {row[1] for row in conn.execute(text("PRAGMA table_info(sandbox_orders)"))}
+            existing = _column_names(conn, "sandbox_orders")
             if not existing or "gtt_leg_id" in existing:
                 return
             conn.execute(text("ALTER TABLE sandbox_orders ADD COLUMN gtt_leg_id INTEGER"))
@@ -580,9 +594,7 @@ def _migrate_add_gtt_trigger_direction():
 
     try:
         with engine.connect() as conn:
-            existing = {
-                row[1] for row in conn.execute(text("PRAGMA table_info(sandbox_gtt_legs)"))
-            }
+            existing = _column_names(conn, "sandbox_gtt_legs")
             if not existing or "trigger_direction" in existing:
                 return
             conn.execute(

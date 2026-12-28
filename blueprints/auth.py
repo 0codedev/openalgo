@@ -59,108 +59,7 @@ RESET_RATE_LIMIT = os.getenv("RESET_RATE_LIMIT", "15 per hour")  # Password rese
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 
-@auth_bp.route("/mock-upstox-login")
-def mock_upstox_login():
-    session.permanent = True
-    session["remember_me"] = True
-    session["logged_in"] = True
-    session["broker"] = "upstox"
-    session["user"] = "admin"
-
-    # Set login time in session to pass is_session_valid() checks
-    import pytz
-    now_utc = datetime.now(pytz.timezone("UTC"))
-    now_ist = now_utc.astimezone(pytz.timezone("Asia/Kolkata"))
-    session["login_time"] = now_ist.isoformat()
-
-    from utils.session import get_session_expiry_time
-    current_app.config["PERMANENT_SESSION_LIFETIME"] = get_session_expiry_time()
-
-    session_id = secrets.token_hex(32)
-    session["session_id"] = session_id
-
-    # 1. Parse Wealth Dashboard's or OpenAlgo's .env to retrieve UPSTOX_ANALYTICS_TOKEN
-    upstox_token = None
-    possible_envs = [
-        "/home/ubuntu/wealthos/.env",
-        "/home/ubuntu/wealth-dashboard-v2/.env",
-        r"c:\Users\gadda\Desktop\Projects\1. Wealth Dashboard v2\.env",
-        "/home/ubuntu/openalgo/.env",
-        "/home/ubuntu/openalgo/.env.upstox",
-        os.path.join(os.getcwd(), ".env"),
-    ]
-    for env_path in possible_envs:
-        if os.path.exists(env_path):
-            try:
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        if line.startswith("UPSTOX_ANALYTICS_TOKEN="):
-                            val = line.split("=", 1)[1].strip()
-                            if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
-                                val = val[1:-1]
-                            upstox_token = val
-                            break
-            except Exception as e:
-                logger.error(f"Error reading env file {env_path}: {e}")
-            if upstox_token:
-                break
-
-    # Fallback default if env files are unreadable
-    if not upstox_token:
-        upstox_token = os.getenv("UPSTOX_ANALYTICS_TOKEN") or "eyJ0eXAiOiJKV1QiLCJrZXlfaWQiOiJza192MS4wIiwiYWxnIjoiSFMyNTYifQ.eyJzdWIiOiI1UkNLUkgiLCJqdGkiOiI2YTE0NmZhOTNiYzlkNjI1NzhlNTg4OWUiLCJpc011bHRpQ2xpZW50IjpmYWxzZSwiaXNQbHVzUGxhbiI6dHJ1ZSwiaXNFeHRlbmRlZCI6dHJ1ZSwiaWF0IjoxNzc5NzI0MjAxLCJpc3MiOiJ1ZGFwaS1nYXRld2F5LXNlcnZpY2UiLCJleHAiOjE4MTEyODI0MDB9.kpGivy15HKR4Oov_MABM-CySHigOW_n-ES4mI3H1pSE"
-
-    # 2. Seed/Upsert the decrypted auth token in the database to restore UPSTOX configuration
-    from database.auth_db import upsert_auth, register_session, auth_cache, feed_token_cache, broker_cache
-    try:
-        upsert_auth(
-            name="admin",
-            auth_token=upstox_token,
-            broker="upstox",
-            feed_token=None,
-            user_id="admin",
-            revoke=False,
-        )
-        auth_cache.clear()
-        feed_token_cache.clear()
-        broker_cache.clear()
-    except Exception as e:
-        logger.exception(f"Error upserting admin auth token during mock login: {e}")
-
-    # 3. Smart download check: Auto-download or load cached Upstox master contracts daily in the background
-    from threading import Thread
-    from utils.auth_utils import (
-        should_download_master_contract,
-        async_master_contract_download,
-        load_existing_master_contract,
-        init_broker_status,
-    )
-    try:
-        init_broker_status("upstox")
-        should_download, reason = should_download_master_contract("upstox")
-        logger.info(f"[Mock Login] Smart master contract check: should_download={should_download}, reason={reason}")
-        if should_download:
-            thread = Thread(target=async_master_contract_download, args=("upstox",), daemon=True)
-            thread.start()
-        else:
-            thread = Thread(target=load_existing_master_contract, args=("upstox",), daemon=True)
-            thread.start()
-    except Exception as e:
-        logger.exception(f"Error initiating master contract download in mock login: {e}")
-
-    try:
-        register_session(
-            username="admin",
-            session_id=session_id,
-            device_info="Mock Login Bypass",
-            ip_address=get_real_ip() if callable(get_real_ip) else "127.0.0.1",
-            broker="upstox",
-        )
-    except Exception as e:
-        logger.exception(f"Error registering session in mock login: {e}")
-
-    return redirect("/dashboard")
-
-
+# WealthOS: /auth/mock-upstox-login moved to wealthos_ext/auth_blueprint.py
 def _hash_reset_token(token: str) -> str:
     """
     Hash a password-reset token for storage in the session.
@@ -285,12 +184,14 @@ def start_broker_login():
     broker = str(data.get("broker") or request.form.get("broker") or "").strip().lower()
     if broker not in enabled_brokers():
         return jsonify({"status": "error", "message": "Choose a broker from the list."}), 400
+    # A login asked for after Open Dashboard was refused: the broker ended the
+    # session this browser still holds, so it must not be sent back to it.
+    relogin = data.get("relogin", False)
+    if not isinstance(relogin, bool):
+        return jsonify({"status": "error", "message": "Choose a broker from the list."}), 400
 
-    if session.get("logged_in") and session.get("broker") == broker:
-        from database.auth_db import get_auth_token
-
-        if get_auth_token(session.get("user")):
-            return jsonify({"status": "success", "url": "/dashboard"})
+    if not relogin and session.get("broker") == broker and _browser_session_live():
+        return jsonify({"status": "success", "url": "/dashboard"})
 
     try:
         keys = keys_for_login(broker)
@@ -325,21 +226,42 @@ def resume_broker_session():
     Open Dashboard on the logged-in broker's card. That session may have been
     opened on another device, so this browser joins it the way a sign-in does
     (_try_resume_broker_session): the stored token is checked with the broker
-    first. A CSRF-checked POST.
+    first. A browser already on the session goes straight to the dashboard
+    only while that session is still live; a cookie left on a session that
+    was revoked is dropped and the stored session checked like any other.
+    A CSRF-checked POST.
     """
     if "user" not in session:
         return jsonify({"status": "error", "message": "Sign in to OpenAlgo first."}), 401
     if session.get("logged_in"):
-        return jsonify({"status": "success", "redirect": "/dashboard"})
+        if _browser_session_live():
+            return jsonify({"status": "success", "redirect": "/dashboard"})
+        session.pop("logged_in", None)
+        session.pop("broker", None)
+        session.pop("session_id", None)
     resumed = _try_resume_broker_session(session["user"])
     if resumed is None:
-        return jsonify(
-            {
-                "status": "error",
-                "message": "That broker session has ended. Log in to the broker again.",
-            }
-        ), 409
+        if g.get("broker_resume_outcome") == "unknown":
+            message = "The broker did not answer. Try again, or log in to the broker again."
+        else:
+            message = "That broker session has ended. Log in to the broker again."
+        return jsonify({"status": "error", "message": message}), 409
     return resumed
+
+
+def _browser_session_live() -> bool:
+    """Whether this browser's broker session is the live one, with a token stored.
+
+    The cookie alone says only that this browser once joined a session: the
+    broker may have refused the token since, or the rollover ended it.
+    """
+    from database.auth_db import get_auth_token
+    from utils.broker_keys import live_broker
+
+    broker = session.get("broker")
+    if not session.get("logged_in") or not broker or live_broker() != broker:
+        return False
+    return bool(get_auth_token(session.get("user")))
 
 
 @auth_bp.route("/check-setup", methods=["GET"])
@@ -387,13 +309,21 @@ def _try_resume_broker_session(username):
     Before storing anything it re-reads the stored session: one that changed
     while it was checked is not resumed.
 
+    A token the broker issued before the rollover is revoked without asking
+    the broker, and so is one the broker refuses: either way the session has
+    ended, and Select Broker must offer a login rather than Open Dashboard.
+    A check that fails without a refusal (a timeout, a rate limit, an outage)
+    keeps the token. ``g.broker_resume_outcome`` says which: "ended" or
+    "unknown" when None is returned.
+
     Returns a JSON response if session was resumed, or None to proceed
     with normal broker OAuth flow.
     """
     from database.auth_db import decrypt_token, get_auth_token_dbquery
     from utils.auth_utils import begin_broker_login, end_broker_login
-    from utils.broker_keys import BrokerKeysRefused, publication_generation
+    from utils.broker_keys import BrokerKeysRefused, publication_generation, token_still_current
 
+    g.pop("broker_resume_outcome", None)
     try:
         auth_obj = get_auth_token_dbquery(username)
         if not auth_obj or auth_obj.is_revoked:
@@ -417,38 +347,32 @@ def _try_resume_broker_session(username):
             logger.info(f"Not resuming the {broker} session for {username}: {exc}")
             return None
         g.broker_publish_if = publication_generation()
+        g.broker_login_is_resume = True
         # A sign-out while the stored session is checked stops its commit.
         g.broker_login_started_at = datetime.now(UTC)
 
-        # Validate token with a lightweight broker API call (funds)
-        import importlib
-        try:
-            broker_module = importlib.import_module(f"broker.{broker}.api.funds")
-            if hasattr(broker_module, "test_auth_token"):
-                is_valid, error_message = broker_module.test_auth_token(auth_token)
-                if not is_valid:
-                    logger.info(
-                        f"Broker token expired or invalid for {username}: {error_message}"
-                    )
-                    return None
-            funds_data = broker_module.get_margin_data(auth_token)
-            failure_reason = _broker_validation_failure_reason(funds_data)
-            if failure_reason:
-                if "UDAPI1221" in str(failure_reason) or "empty funds response" in str(failure_reason):
-                    logger.info(
-                        f"Broker funds check: {failure_reason} for {username} - proceeding with stored token session resume"
-                    )
-                else:
-                    logger.info(
-                        f"Broker token expired or invalid for {username}: {failure_reason}"
-                    )
-                    return None
-            elif not funds_data:
+        if not token_still_current(username, broker):
+            # Issued before the rollover: dead at the broker, whoever resumed it today.
+            logger.info(f"The stored {broker} token of {username} is from before the rollover")
+            _revoke_dead_session(username, broker, auth_token, "token_expired")
+            g.broker_resume_outcome = "ended"
+            return None
+
+        outcome, detail = _token_check(broker, auth_token)
+        if outcome == "refused":
+            if "UDAPI1221" in str(detail) or "empty funds response" in str(detail):
                 logger.info(
-                    f"Broker funds check empty for {username} - proceeding with stored token session resume"
+                    f"Broker funds check tolerated for {username}: {detail} - resuming stored token"
                 )
-        except Exception as e:
-            logger.info(f"Broker token validation skipped for {username}: {e} - proceeding with stored token session resume")
+            else:
+                logger.info(f"{broker} refused the stored token of {username}: {detail}")
+                _revoke_dead_session(username, broker, auth_token, "broker_refused")
+                g.broker_resume_outcome = "ended"
+                return None
+        elif outcome == "unknown":
+            logger.info(f"Could not check the stored {broker} token of {username}: {detail}")
+            g.broker_resume_outcome = "unknown"
+            return None
 
         # The session checked must still be the one stored: a logout, a
         # revoke or a new login meanwhile is not undone by resuming.
@@ -512,6 +436,83 @@ def _stored_session_unchanged(username, broker, auth_token):
         and row.auth
         and decrypt_token(row.auth) == auth_token
     )
+
+
+def _token_check(broker: str, auth_token: str) -> tuple[str, str]:
+    """Ask the broker whether ``auth_token`` still works, with a funds call.
+
+    The plugins return the same empty or error result for a refused token and
+    for a timeout or an outage, so the broker's own answers are watched
+    (utils.httpx_client.watch_for_refused_token): a failed check is a refusal
+    only when the broker said so.
+
+    Returns:
+        ("valid" | "refused" | "unknown", why the check failed).
+    """
+    import importlib
+
+    from utils.httpx_client import watch_for_refused_token
+
+    failure = None
+    with watch_for_refused_token() as refused:
+        try:
+            broker_module = importlib.import_module(f"broker.{broker}.api.funds")
+            if hasattr(broker_module, "test_auth_token"):
+                is_valid, error_message = broker_module.test_auth_token(auth_token)
+                if not is_valid:
+                    failure = str(error_message or "the token test failed")
+            if failure is None:
+                failure = _broker_validation_failure_reason(
+                    broker_module.get_margin_data(auth_token)
+                )
+        except Exception as e:
+            # A plugin raises whatever its client raised: a boundary.
+            logger.exception(f"Could not check the stored {broker} token")
+            failure = f"{type(e).__name__}: {e}"
+    if failure is None:
+        return "valid", ""
+    return ("refused" if refused else "unknown"), failure
+
+
+def _revoke_dead_session(username: str, broker: str, auth_token: str, reason: str) -> bool:
+    """Revoke a stored broker session the broker has ended, if it is still the one stored.
+
+    The check is the write's fence: a login that stored a new token since the
+    session was read is never revoked by this. The devices' session records go
+    with it, as at the daily expiry; no browser's sign-in ends, so the one
+    asking can go straight on to log in to the broker.
+
+    Returns:
+        bool: Whether the session was revoked.
+    """
+    from database.auth_db import AuthCommitRefused, clear_user_sessions, log_login_attempt
+
+    def fence() -> tuple[str, str] | None:
+        if _stored_session_unchanged(username, broker, auth_token):
+            return None
+        return "login_failed", "The broker session changed while it was checked."
+
+    try:
+        # The broker is kept on the row so the feed teardown finds its pool.
+        upsert_auth(username, "", broker, revoke=True, fence=fence)
+    except AuthCommitRefused:
+        logger.info(f"Not revoking the {broker} session of {username}: it changed meanwhile")
+        return False
+    except Exception:
+        logger.exception(f"Could not revoke the ended {broker} session of {username}")
+        return False
+    clear_user_sessions(username)
+    log_login_attempt(
+        username,
+        get_real_ip(),
+        request.headers.get("User-Agent", ""),
+        status="failed",
+        login_type="resume",
+        broker=broker,
+        failure_reason=reason,
+    )
+    logger.info(f"Revoked the ended {broker} session of {username} ({reason})")
+    return True
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
