@@ -278,8 +278,34 @@ class OrderManager:
                         )
 
                 elif product == "MIS":
-                    # MIS allows short selling (negative positions) since it's intraday
-                    logger.info(f"MIS SELL order: {symbol} - Short selling allowed for intraday")
+                    # WEALTHOS PERMANENT NAKED-SHORT GUARD:
+                    # Only explicit option-selling strategies (GOAT/OPTION_SELL/STRADDLE/STRANGLE/IRON_/DEFINED_RISK)
+                    # may open or deepen short MIS positions. Every other vertical (TG, FNO, Sovereign, Cash, HFT, EOD)
+                    # may ONLY SELL up to its existing positive long quantity!
+                    _strat_u = str(strategy or "").upper()
+                    _short_allowed = any(
+                        _k in _strat_u
+                        for _k in ("GOAT", "OPTION_SELL", "STRADDLE", "STRANGLE", "IRON_", "DEFINED_RISK", "SHORT_")
+                    )
+                    if _short_allowed:
+                        logger.info(f"MIS SELL order: {symbol} ({strategy}) - Short selling allowed (whitelisted option-selling strategy)")
+                    else:
+                        _pos_row = SandboxPositions.query.filter_by(
+                            user_id=self.user_id, symbol=symbol, exchange=exchange, product=product
+                        ).first()
+                        _pos_qty = int(_pos_row.quantity) if (_pos_row and _pos_row.quantity is not None) else 0
+                        if _pos_qty <= 0:
+                            cnc_sell_rejection_reason = (
+                                f"BLOCKED_NAKED_SHORT_GUARD: Strategy '{strategy}' cannot SELL {quantity} of {symbol} in MIS "
+                                f"(available long qty={_pos_qty}). Only GOAT/OPTION_SELL strategies may open short positions."
+                            )
+                        elif int(quantity) > _pos_qty:
+                            cnc_sell_rejection_reason = (
+                                f"BLOCKED_NAKED_SHORT_GUARD: Strategy '{strategy}' cannot SELL {quantity} of {symbol} in MIS "
+                                f"(only {_pos_qty} long qty held)."
+                            )
+                        else:
+                            logger.info(f"MIS SELL validation passed: {symbol} ({strategy}) - Available long: {_pos_qty}, Requested: {quantity}")
 
             # Determine price for margin calculation based on order type
             margin_calculation_price = None
