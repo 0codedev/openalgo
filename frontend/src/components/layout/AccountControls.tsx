@@ -197,7 +197,6 @@ export function AccountControls({
         size={switchSize}
         className={switchPlace}
         onClick={toggleMode}
-        disabled={appMode !== 'live'}
         title={themeToggleLabel}
         aria-label={themeToggleLabel}
       >
@@ -306,7 +305,6 @@ export function AccountModeActions({ className }: { className?: string }) {
         type="button"
         className={SHEET_ROW}
         onClick={toggleMode}
-        disabled={appMode !== 'live'}
       >
         <span className="flex size-5 shrink-0 items-center justify-center text-text-2">
           {mode === 'light' ? <Sun className="size-5" /> : <Moon className="size-5" />}

@@ -36,7 +36,8 @@ CHECKS = [
     ("frontend/src/pages/PnLTracker.tsx", ["sendScreenshotToTelegram", "Ultra-HD WebP"]),
     ("frontend/src/pages/strategy/List.tsx", ["WealthOSFleetBanner"]),
     ("frontend/src/pages/Login.tsx", ["Remember this device", "rememberMe"]),
-    ("frontend/src/stores/themeStore.ts", ["savedMode === 'dark' ? 'analyzer' : 'sandbox'"]),
+    ("frontend/src/stores/themeStore.ts", ["Unlock full Light/Dark + color themes"]),
+    ("frontend/src/components/layout/AccountControls.tsx", ["onClick={toggleMode}"]),
     ("frontend/src/components/trading/PostTradeExcursionCard.tsx", ['data-autopsy-excursion="true"']),
     ("frontend/src/components/trading/PostTradeTrajectoryChart.tsx", ["lightweight-charts"]),
 ]

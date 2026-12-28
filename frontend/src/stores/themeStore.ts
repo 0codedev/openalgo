@@ -81,13 +81,9 @@ export const useThemeStore = create<ThemeStore>()(
       setMode: (mode) => {
         set({ mode })
         if (typeof document !== 'undefined') {
-          const appMode = get().appMode
-          document.documentElement.classList.remove('analyzer', 'sandbox', 'dark')
-          if (appMode === 'live') {
-            document.documentElement.classList.toggle('dark', mode === 'dark')
-          } else {
-            document.documentElement.classList.add(mode === 'dark' ? 'analyzer' : 'sandbox')
-          }
+          // WealthOS: Unlock full Light/Dark + color themes across both Live and Analyze mode
+          document.documentElement.classList.remove('analyzer', 'sandbox')
+          document.documentElement.classList.toggle('dark', mode === 'dark')
         }
       },
 
@@ -110,17 +106,9 @@ export const useThemeStore = create<ThemeStore>()(
         const previousMode = get().appMode
         set({ appMode })
         if (typeof document !== 'undefined') {
-          // Remove all mode classes first
-          document.documentElement.classList.remove('analyzer', 'sandbox', 'dark')
-
-          const savedMode = get().mode
-          if (appMode === 'live') {
-            // Restore the saved light/dark mode when returning to live
-            document.documentElement.classList.toggle('dark', savedMode === 'dark')
-          } else {
-            // WealthOS: Analyzer mode supports dark ('analyzer') and light ('sandbox') theme switching
-            document.documentElement.classList.add(savedMode === 'dark' ? 'analyzer' : 'sandbox')
-          }
+          // WealthOS: Keep saved Light/Dark & color theme active in both Live and Analyze mode
+          document.documentElement.classList.remove('analyzer', 'sandbox')
+          document.documentElement.classList.toggle('dark', get().mode === 'dark')
         }
         // Notify listeners if mode changed
         if (previousMode !== appMode) {
@@ -217,15 +205,9 @@ export const useThemeStore = create<ThemeStore>()(
       onRehydrateStorage: () => (state) => {
         // Apply theme on rehydration
         if (state && typeof document !== 'undefined') {
-          document.documentElement.classList.remove('analyzer', 'sandbox', 'dark')
-
-          // Apply persisted appMode and light/dark preference
-          if (state.appMode === 'analyzer') {
-            document.documentElement.classList.add(state.mode === 'dark' ? 'analyzer' : 'sandbox')
-          } else {
-            // Live mode - apply light/dark preference
-            document.documentElement.classList.toggle('dark', state.mode === 'dark')
-          }
+          // WealthOS: Keep saved Light/Dark & color theme active in both Live and Analyze mode
+          document.documentElement.classList.remove('analyzer', 'sandbox')
+          document.documentElement.classList.toggle('dark', state.mode === 'dark')
           document.documentElement.setAttribute('data-theme', state.color)
         }
       },

@@ -388,7 +388,7 @@ const ALERT_CATEGORIES_ADMIN: {
 
 export default function ProfilePage() {
   const user = useAuthStore((s) => s.user)
-  const { mode, color, appMode, nav, setMode, setColor, setNav } = useThemeStore()
+  const { mode, color, nav, setMode, setColor, setNav } = useThemeStore()
   const alertStore = useAlertStore()
   // The broker page links here with ?tab=broker.
   const [activeTab, setActiveTab] = useState(() => initialProfileTab('account'))
@@ -470,12 +470,12 @@ export default function ProfilePage() {
   const [isLoadingPermissions, setIsLoadingPermissions] = useState(false)
   const [isFixingPermissions, setIsFixingPermissions] = useState(false)
 
-  // Check if in analyzer mode (theme changes blocked)
-  const isAnalyzerMode = appMode === 'analyzer'
+  // WealthOS: Allow full Light/Dark and color theme customization in Analyze mode too
+  const isAnalyzerMode = false
   // The Theme tab's pictures: the trader's initial in the chart's avatar, and
   // the look whose hex each accent tile names.
   const initial = user?.username?.charAt(0).toUpperCase()
-  const accentLook = isAnalyzerMode ? 'analyzer' : mode
+  const accentLook = mode
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: one-time data load on mount; fetchProfileData/fetchBrokerCredentials are stable per-render fetchers and must not refire when their closures are recreated.
   useEffect(() => {
