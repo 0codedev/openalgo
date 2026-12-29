@@ -1,0 +1,229 @@
+/*
+ * WealthOS Surface Theme Presets & Mobile PWA Polish
+ * -----------------------------------------------------------------------------
+ * Loaded via a 1-line import in main.tsx so upstream index.css stays untouched.
+ * Provides selectable dark surface palettes for BOTH Live and Analyze modes:
+ *   - dracula  : Classic pre-v3 Midnight Violet (from backup/pre-v2044-20261228)
+ *   - teal     : Official v3 Petrol Teal Blueprint palette with cyan accents
+ *   - obsidian : Matches WealthOS v2 main dashboard (#08090C / #0D0E14 / indigo)
+ *   - midnight : Institutional Deep Navy Slate (#0b1220 / #0f172a)
+ */
+
+/* 1. Midnight Violet (Exact pre-v3 Dracula oklch heritage) */
+html.dark[data-wealthos-surface="dracula"] {
+  --background: oklch(0.16 0.02 280);
+  --foreground: oklch(0.95 0.02 280);
+  --card: oklch(0.20 0.025 280);
+  --card-foreground: oklch(0.95 0.02 280);
+  --popover: oklch(0.21 0.028 280);
+  --popover-foreground: oklch(0.95 0.02 280);
+  --secondary: oklch(0.22 0.028 280);
+  --secondary-foreground: oklch(0.95 0.02 280);
+  --muted: oklch(0.22 0.028 280);
+  --muted-foreground: oklch(0.76 0.03 280);
+  --accent: oklch(0.24 0.032 280);
+  --accent-foreground: oklch(0.95 0.02 280);
+  --border: oklch(0.30 0.035 280);
+  --input: oklch(0.45 0.04 280);
+  --ring: oklch(0.70 0.20 280);
+  --sidebar: oklch(0.13 0.022 280);
+  --sidebar-foreground: oklch(0.95 0.02 280);
+  --sidebar-primary: oklch(0.70 0.20 280);
+  --sidebar-primary-foreground: oklch(0.98 0 0);
+  --sidebar-accent: oklch(0.24 0.035 280);
+  --sidebar-accent-foreground: oklch(0.95 0.02 280);
+  --sidebar-border: oklch(0.28 0.035 280);
+  --sidebar-ring: oklch(0.70 0.20 280);
+  --canvas: oklch(0.13 0.022 280);
+  --surface: oklch(0.16 0.02 280);
+  --raised: oklch(0.20 0.025 280);
+  --pressed: oklch(0.26 0.035 280);
+  --overlay: oklch(0.21 0.028 280);
+  --line: oklch(0.28 0.035 280);
+  --line-strong: oklch(0.38 0.04 280);
+  --edge: oklch(0.46 0.045 280);
+  --grid: oklch(0.22 0.025 280);
+  --text-2: oklch(0.77 0.03 280);
+  --text-3: oklch(0.62 0.03 280);
+  --brand: oklch(0.72 0.18 285);
+  --on-brand: oklch(0.14 0.02 280);
+  --brand-soft: oklch(0.27 0.07 285);
+  --rule-style: solid;
+}
+
+/* 2. Petrol Teal (Official v3 Blueprint Palette) */
+html.dark[data-wealthos-surface="teal"] {
+  --background: oklch(0.2465 0.0473 226.38);
+  --foreground: oklch(0.9645 0.0184 209.43);
+  --card: oklch(0.2465 0.0473 226.38);
+  --card-foreground: oklch(0.9645 0.0184 209.43);
+  --popover: oklch(0.3013 0.0556 221.94);
+  --popover-foreground: oklch(0.9645 0.0184 209.43);
+  --secondary: oklch(0.2906 0.0541 223.03);
+  --secondary-foreground: oklch(0.9645 0.0184 209.43);
+  --muted: oklch(0.2906 0.0541 223.03);
+  --muted-foreground: oklch(0.8302 0.0502 209.07);
+  --accent: oklch(0.2906 0.0541 223.03);
+  --accent-foreground: oklch(0.9645 0.0184 209.43);
+  --border: oklch(0.4124 0.0615 217.59);
+  --input: oklch(0.5998 0.0751 213.10);
+  --ring: oklch(0.8594 0.1098 203.32);
+  --sidebar: oklch(0.2118 0.0419 229.30);
+  --sidebar-foreground: oklch(0.9645 0.0184 209.43);
+  --sidebar-primary: oklch(0.8594 0.1098 203.32);
+  --sidebar-primary-foreground: oklch(0.2118 0.0419 229.30);
+  --sidebar-accent: oklch(0.3386 0.0598 223.01);
+  --sidebar-accent-foreground: oklch(0.9645 0.0184 209.43);
+  --sidebar-border: oklch(0.4124 0.0615 217.59);
+  --sidebar-ring: oklch(0.8594 0.1098 203.32);
+  --canvas: oklch(0.2118 0.0419 229.30);
+  --surface: oklch(0.2465 0.0473 226.38);
+  --raised: oklch(0.2906 0.0541 223.03);
+  --pressed: oklch(0.3386 0.0598 223.01);
+  --overlay: oklch(0.3013 0.0556 221.94);
+  --line: oklch(0.4124 0.0615 217.59);
+  --line-strong: oklch(0.4701 0.0651 215.65);
+  --edge: oklch(0.5998 0.0751 213.10);
+  --grid: oklch(0.3817 0.0584 219.31);
+  --text-2: oklch(0.8302 0.0502 209.07);
+  --text-3: oklch(0.6812 0.0599 211.53);
+  --brand: oklch(0.8594 0.1098 203.32);
+  --on-brand: oklch(0.2118 0.0419 229.30);
+  --brand-soft: oklch(0.3321 0.0568 205.56);
+  --rule-style: dashed;
+}
+
+/* 3. WealthOS Obsidian (#08090C / #0D0E14 / Indigo) */
+html.dark[data-wealthos-surface="obsidian"] {
+  --background: #0d0e14;
+  --foreground: #f8fafc;
+  --card: #0d0e14;
+  --card-foreground: #f8fafc;
+  --popover: #131624;
+  --popover-foreground: #f8fafc;
+  --secondary: #131624;
+  --secondary-foreground: #f8fafc;
+  --muted: #131624;
+  --muted-foreground: #94a3b8;
+  --accent: #191d2e;
+  --accent-foreground: #f8fafc;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.18);
+  --ring: #6366f1;
+  --sidebar: #08090c;
+  --sidebar-foreground: #f8fafc;
+  --sidebar-primary: #6366f1;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #151828;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #6366f1;
+  --canvas: #08090c;
+  --surface: #0d0e14;
+  --raised: #131624;
+  --pressed: #1b2033;
+  --overlay: #131624;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --edge: rgba(255, 255, 255, 0.24);
+  --grid: rgba(255, 255, 255, 0.05);
+  --text-2: #94a3b8;
+  --text-3: #64748b;
+  --brand: #6366f1;
+  --on-brand: #ffffff;
+  --brand-soft: rgba(99, 102, 241, 0.16);
+  --rule-style: solid;
+}
+
+/* 4. Deep Navy Slate (#0b1220 / #0f172a) */
+html.dark[data-wealthos-surface="midnight"] {
+  --background: #0f172a;
+  --foreground: #f1f5f9;
+  --card: #0f172a;
+  --card-foreground: #f1f5f9;
+  --popover: #162036;
+  --popover-foreground: #f1f5f9;
+  --secondary: #1e293b;
+  --secondary-foreground: #f1f5f9;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f1f5f9;
+  --border: rgba(148, 163, 184, 0.18);
+  --input: rgba(148, 163, 184, 0.30);
+  --ring: #818cf8;
+  --sidebar: #0b1220;
+  --sidebar-foreground: #f1f5f9;
+  --sidebar-primary: #818cf8;
+  --sidebar-primary-foreground: #0b1220;
+  --sidebar-accent: #162238;
+  --sidebar-accent-foreground: #f1f5f9;
+  --sidebar-border: rgba(148, 163, 184, 0.16);
+  --sidebar-ring: #818cf8;
+  --canvas: #0b1220;
+  --surface: #0f172a;
+  --raised: #162238;
+  --pressed: #1e293b;
+  --overlay: #162036;
+  --line: rgba(148, 163, 184, 0.18);
+  --line-strong: rgba(148, 163, 184, 0.30);
+  --edge: rgba(148, 163, 184, 0.42);
+  --grid: rgba(148, 163, 184, 0.08);
+  --text-2: #94a3b8;
+  --text-3: #64748b;
+  --brand: #818cf8;
+  --on-brand: #0b1220;
+  --brand-soft: rgba(129, 140, 248, 0.16);
+  --rule-style: solid;
+}
+
+/* Light-mode soft tints so surface selectors also feel cohesive in Light mode */
+html:not(.dark)[data-wealthos-surface="dracula"] {
+  --canvas: #f5f3ff;
+  --sidebar: #f5f3ff;
+  --brand: #7c3aed;
+  --brand-soft: #ede9fe;
+}
+html:not(.dark)[data-wealthos-surface="teal"] {
+  --canvas: #ecfeff;
+  --sidebar: #ecfeff;
+  --brand: #0e7490;
+  --brand-soft: #cffafe;
+}
+html:not(.dark)[data-wealthos-surface="obsidian"] {
+  --canvas: #f4f6fb;
+  --sidebar: #f4f6fb;
+  --brand: #4f46e5;
+  --brand-soft: #e0e7ff;
+}
+html:not(.dark)[data-wealthos-surface="midnight"] {
+  --canvas: #f1f5f9;
+  --sidebar: #f1f5f9;
+  --brand: #4338ca;
+  --brand-soft: #e0e7ff;
+}
+
+/* Mobile & PWA Optimization */
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 767px) {
+  /* Keep top bar clear of notched/status-bar cutouts in standalone PWA */
+  header[data-testid="navbar-row"] {
+    padding-top: env(safe-area-inset-top, 0px);
+    min-height: calc(3rem + env(safe-area-inset-top, 0px));
+    background-color: color-mix(in srgb, var(--canvas) 95%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  /* Crisp frosted bottom navigation bar with generous safe-area padding */
+  nav[aria-label="Quick links"] {
+    background-color: color-mix(in srgb, var(--canvas) 95%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+}

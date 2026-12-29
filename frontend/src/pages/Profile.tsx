@@ -70,6 +70,7 @@ import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
 import { type AlertCategories, type ToastPosition, useAlertStore } from '@/stores/alertStore'
 import { useAuthStore } from '@/stores/authStore'
+import { SurfaceThemePicker } from '@/wealthos/theme/SurfaceThemePicker'
 import { type NavStyle, type ThemeColor, type ThemeMode, useThemeStore } from '@/stores/themeStore'
 import { showToast, toast } from '@/utils/toast'
 
@@ -1983,6 +1984,9 @@ export default function ProfilePage() {
                 </div>
               </CardContent>
             </Card>
+
+            {/* WealthOS Seam: Surface Theme Selector (Carbon, Midnight Violet, Petrol Teal, Obsidian, Deep Navy) */}
+            <SurfaceThemePicker />
 
             {/* Navigation Style Selection */}
             <Card className={PANEL}>

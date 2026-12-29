@@ -8,7 +8,11 @@ across future upstream upgrades:
   - `/trading` -> /charts (preserves query parameters like ?symbol=...&exchange=...)
 """
 
-from flask import redirect, request, session
+from pathlib import Path
+
+from flask import redirect, request, send_from_directory, session
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 def install_route_guards(app) -> None:
@@ -18,6 +22,26 @@ def install_route_guards(app) -> None:
     @app.before_request
     def _wealthos_redirect_guards():
         path = request.path
+
+        # Serve PWA manifest and 512px icon without modifying upstream react_app.py
+        if path == "/manifest.webmanifest":
+            return send_from_directory(
+                str(_FRONTEND_DIST),
+                "manifest.webmanifest",
+                mimetype="application/manifest+json",
+            )
+        if path == "/icon-512.png":
+            return send_from_directory(
+                str(_FRONTEND_DIST),
+                "icon-512.png",
+                mimetype="image/png",
+            )
+        if path == "/theme-init.js":
+            return send_from_directory(
+                str(_FRONTEND_DIST),
+                "theme-init.js",
+                mimetype="application/javascript",
+            )
 
         # Never intercept static assets, APIs, WebSockets, or auth callbacks
         if (

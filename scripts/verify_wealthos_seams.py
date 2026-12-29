@@ -38,6 +38,10 @@ CHECKS = [
     ("frontend/src/pages/Login.tsx", ["Remember this device", "rememberMe"]),
     ("frontend/src/stores/themeStore.ts", ["Unlock full Light/Dark + color themes"]),
     ("frontend/src/components/layout/AccountControls.tsx", ["onClick={toggleMode}"]),
+    ("frontend/src/wealthos/theme/wealthosThemes.ts", ["dracula", "teal", "obsidian", "midnight", "syncBrowserThemeColor"]),
+    ("frontend/src/wealthos/theme/SurfaceThemePicker.tsx", ["SurfaceThemePicker"]),
+    ("frontend/public/manifest.webmanifest", ['"display": "standalone"', "#0a0a0c"]),
+    ("frontend/index.html", ["manifest.webmanifest", "viewport-fit=cover"]),
     ("frontend/src/components/trading/PostTradeExcursionCard.tsx", ['data-autopsy-excursion="true"']),
     ("frontend/src/components/trading/PostTradeTrajectoryChart.tsx", ["lightweight-charts"]),
 ]

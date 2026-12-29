@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { syncBrowserThemeColor } from '@/wealthos/theme/wealthosThemes'
 
 export type ThemeMode = 'light' | 'dark'
 export type AppMode = 'live' | 'analyzer'
@@ -84,6 +85,7 @@ export const useThemeStore = create<ThemeStore>()(
           // WealthOS: Unlock full Light/Dark + color themes across both Live and Analyze mode
           document.documentElement.classList.remove('analyzer', 'sandbox')
           document.documentElement.classList.toggle('dark', mode === 'dark')
+          syncBrowserThemeColor()
         }
       },
 
@@ -109,6 +111,7 @@ export const useThemeStore = create<ThemeStore>()(
           // WealthOS: Keep saved Light/Dark & color theme active in both Live and Analyze mode
           document.documentElement.classList.remove('analyzer', 'sandbox')
           document.documentElement.classList.toggle('dark', get().mode === 'dark')
+          syncBrowserThemeColor()
         }
         // Notify listeners if mode changed
         if (previousMode !== appMode) {
@@ -209,6 +212,7 @@ export const useThemeStore = create<ThemeStore>()(
           document.documentElement.classList.remove('analyzer', 'sandbox')
           document.documentElement.classList.toggle('dark', state.mode === 'dark')
           document.documentElement.setAttribute('data-theme', state.color)
+          syncBrowserThemeColor()
         }
       },
     }
